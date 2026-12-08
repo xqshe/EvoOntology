@@ -7,46 +7,16 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any, Dict, List, Optional
 
 from ..ontology.models import Term
 from ..ontology.store import SemanticStore
+from .tokenizer import Tokenizer, get_tokenizer
 
 _ACTIVE_STATES = {"validated", "active"}
 _DEFAULT_TOOLS = ["browse_semantics", "resolve_semantics"]
 _MAX_BROWSE_ITEMS = 6
 _MAX_RESOLVE = 5
-_SEARCH_STOPWORDS = {
-    "a", "an", "and", "are", "as", "at", "be", "between", "by", "for",
-    "from", "how", "in", "is", "many", "of", "on", "or", "per", "that",
-    "the", "to", "was", "were", "what", "when", "where", "which", "who",
-    "with",
-}
-
-
-def _tokens(text: str) -> set:
-    tokens = set()
-    normalized = str(text).lower().replace("_", " ")
-    for token in re.findall(r"\w+", normalized, flags=re.UNICODE):
-        if len(token) <= 1 or token in _SEARCH_STOPWORDS:
-            continue
-        if len(token) > 4 and token.endswith("ies"):
-            token = token[:-3] + "y"
-        elif len(token) > 3 and token.endswith("s") and not token.endswith(
-            ("ss", "us", "is")
-        ):
-            token = token[:-1]
-        tokens.add(token)
-    return tokens
-
-
-def _has_contradictory_tokens(query_tokens: set, concept_tokens: set) -> bool:
-    """Reject concepts whose categorical qualifier contradicts the query."""
-    pairs = (("monthly", "weekly"), ("weekly", "monthly"),
-             ("male", "female"), ("female", "male"),
-             ("before", "after"), ("after", "before"))
-    return any(q in query_tokens and c in concept_tokens for q, c in pairs)
 
 
 def _is_active(item: Any) -> bool:
@@ -56,25 +26,34 @@ def _is_active(item: Any) -> bool:
 class SemanticLayer:
     """Read-only view of the active semantic version."""
 
-    def __init__(self, store: SemanticStore):
+    def __init__(self, store: SemanticStore, tokenizer: Optional[Tokenizer] = None):
         self.store = store
+        self.tokenizer = tokenizer or get_tokenizer()
 
     @classmethod
-    def load(cls, store_path: str, version: Optional[str] = None) -> "SemanticLayer":
+    def load(cls, store_path: str, version: Optional[str] = None,
+             tokenizer: Optional[Tokenizer] = None) -> "SemanticLayer":
         """Load the active version, or an explicit version when given.
 
         Explicit version selection lets Candidate evaluations run without
         switching ``active.json``. Only an uninitialized workspace without an
         explicit version falls back to the empty store; a missing explicit
         version raises ``FileNotFoundError``.
+
+        ``tokenizer`` overrides the ``EVO_TOKENIZER`` selection. The same
+        instance tokenizes both indexed text and query text, so an alternate
+        implementation cannot silently desynchronize the two sides.
         """
         if version:
-            return cls(SemanticStore.load_version(store_path, version))
+            return cls(SemanticStore.load_version(store_path, version), tokenizer=tokenizer)
         try:
             store = SemanticStore.load(store_path)
         except FileNotFoundError:
             store = cls._empty_store()
-        return cls(store)
+        return cls(store, tokenizer=tokenizer)
+
+    def _tokens(self, text: str) -> set:
+        return self.tokenizer.tokenize(text)
 
     @staticmethod
     def _empty_store() -> SemanticStore:
@@ -127,6 +106,7 @@ class SemanticLayer:
 
         lines = [
             f"Ontology layer version: {self.version}",
+            f"Tokenizer: {self.tokenizer.name()}",
             f"Objects: {counts['terms']} terms, {counts['mappings']} mappings, "
             f"{counts['relations']} relations, {counts['constraints']} constraints, "
             f"{counts['evidence']} evidence records.",
@@ -192,13 +172,13 @@ class SemanticLayer:
                 "note": "Provide a specific query. Full-catalog enumeration is disabled.",
             }
 
-        query_tokens = _tokens(query)
+        query_tokens = self._tokens(query)
         ranked = []
         for item in items:
             search_text = item.pop("_search_text", "")
-            if _has_contradictory_tokens(query_tokens, _tokens(search_text)):
+            if self.tokenizer.contradicts(query_tokens, self._tokens(search_text)):
                 continue
-            overlap = sorted(query_tokens & _tokens(search_text))
+            overlap = sorted(query_tokens & self._tokens(search_text))
             phrase_match = query in search_text.lower()
             if not overlap and not phrase_match:
                 continue
@@ -342,8 +322,8 @@ class SemanticLayer:
                 exact_name.append((term, f"exact name match: '{term.name}'"))
             elif any(mention == a.lower() for a in (term.aliases or [])):
                 exact_alias.append((term, f"exact alias match: term '{term.name}'"))
-            elif _tokens(mention) and _tokens(mention).issubset(
-                _tokens(" ".join([name_lower, *(term.aliases or [])]))
+            elif self._tokens(mention) and self._tokens(mention).issubset(
+                self._tokens(" ".join([name_lower, *(term.aliases or [])]))
             ):
                 substring.append((term, f"substring match: term '{term.name}'"))
 
@@ -356,7 +336,7 @@ class SemanticLayer:
     def _disambiguate(self, mention: str, candidates: List[tuple],
                       context: Optional[str]) -> Optional[tuple]:
         """Break ambiguous mention ties using the analysis context."""
-        context_tokens = _tokens(context or "")
+        context_tokens = self._tokens(context or "")
         if not context_tokens:
             return None
 
@@ -368,7 +348,7 @@ class SemanticLayer:
                 getattr(item, "definition", "") or "",
                 getattr(item, "scope", "") or "",
             ])
-            score = len(context_tokens & _tokens(search_text))
+            score = len(context_tokens & self._tokens(search_text))
             scored.append((score, item, rationale))
 
         scored.sort(key=lambda pair: (-pair[0], pair[1].id))
