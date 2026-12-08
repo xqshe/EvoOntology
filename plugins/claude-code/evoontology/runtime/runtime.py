@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from ..ontology.models import Term
 from ..ontology.store import SemanticStore
@@ -26,13 +26,17 @@ def _is_active(item: Any) -> bool:
 class SemanticLayer:
     """Read-only view of the active semantic version."""
 
-    def __init__(self, store: SemanticStore, tokenizer: Optional[Tokenizer] = None):
+    def __init__(self, store: SemanticStore, tokenizer: Union[Tokenizer, str, None] = None):
         self.store = store
+        # A bare name resolves through the same registry as ``EVO_TOKENIZER`` so
+        # passing "cn_bigram" and exporting it behave identically.
+        if isinstance(tokenizer, str):
+            tokenizer = get_tokenizer(tokenizer)
         self.tokenizer = tokenizer or get_tokenizer()
 
     @classmethod
     def load(cls, store_path: str, version: Optional[str] = None,
-             tokenizer: Optional[Tokenizer] = None) -> "SemanticLayer":
+             tokenizer: Union[Tokenizer, str, None] = None) -> "SemanticLayer":
         """Load the active version, or an explicit version when given.
 
         Explicit version selection lets Candidate evaluations run without
@@ -40,9 +44,10 @@ class SemanticLayer:
         explicit version falls back to the empty store; a missing explicit
         version raises ``FileNotFoundError``.
 
-        ``tokenizer`` overrides the ``EVO_TOKENIZER`` selection. The same
-        instance tokenizes both indexed text and query text, so an alternate
-        implementation cannot silently desynchronize the two sides.
+        ``tokenizer`` overrides the ``EVO_TOKENIZER`` selection, as an instance
+        or a registered name. The same instance tokenizes both indexed text and
+        query text, so an alternate implementation cannot silently
+        desynchronize the two sides.
         """
         if version:
             return cls(SemanticStore.load_version(store_path, version), tokenizer=tokenizer)

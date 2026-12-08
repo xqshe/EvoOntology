@@ -34,6 +34,28 @@ _CONTRADICTORY_PAIRS: Tuple[Tuple[str, str], ...] = (
 )
 
 
+# Unicode Han plus the CJK punctuation/fullwidth block, so a run interrupted by
+# a full-width comma or parenthesis is cut rather than glued into one token.
+_CJK_RUN = re.compile(r"[一-鿿]+")
+
+# Function characters that make a bigram a grammatical fragment rather than a
+# term (``的注`` in ``企业的注册资本``). Filtering them keeps overlap tokens
+# readable as evidence and lifts rank-1 precision on real queries.
+_CN_FUNCTION_CHARS = frozenset(
+    "的了是在有和与及或等这那些个什么多少如何怎么哪为对把被从之其"
+)
+
+# CJK qualifier pairs. Only pairs that no single concept mentions on both sides
+# qualify: status enumerations such as 在营 / 注销 are values of one field, so
+# declaring them mutually exclusive would suppress the concept that lists them.
+_CN_CONTRADICTORY_PAIRS: Tuple[Tuple[str, str], ...] = (
+    ("月度", "每周"), ("每周", "月度"),
+    ("之前", "之后"), ("之后", "之前"),
+    ("境内", "境外"), ("境外", "境内"),
+    ("内资", "外资"), ("外资", "内资"),
+)
+
+
 @runtime_checkable
 class Tokenizer(Protocol):
     """Text-to-token strategy used by browse and resolve."""
@@ -79,7 +101,55 @@ class BaselineTokenizer:
         )
 
 
-_REGISTRY: Dict[str, type] = {DEFAULT_TOKENIZER: BaselineTokenizer}
+class CnBigramTokenizer(BaselineTokenizer):
+    """Baseline semantics for ASCII, character bigrams for CJK runs.
+
+    Baseline tokenization keeps an uninterrupted CJK run as one token, so a
+    Chinese query never overlaps an ontology whose terms are written differently
+    (``行业分布`` is one token, so it cannot match a term unless that exact run
+    appears verbatim). Emitting overlapping bigrams for each CJK run makes partial
+    coverage matchable while staying dependency-free: a dictionary segmenter would
+    make tokenization depend on a dictionary version, so the same text could
+    tokenize differently on two machines and break the guarantee that one
+    tokenizer instance cuts both indexed and query text.
+
+    Two caveats this class accepts deliberately:
+
+    * A two-character query is a single bigram and ties with every concept whose
+      text contains those characters, so a generic alias such as ``公司`` may rank
+      a narrower term first. Real queries carry more context than that.
+    * CJK contradictory pairs are limited to pairs no single concept mentions on
+      both sides. Status enumerations (``在营`` / ``注销``) are synonyms of one
+      field, so declaring them exclusive would filter out the very term that
+      defines them.
+    """
+
+    def name(self) -> str:
+        return "cn_bigram"
+
+    def tokenize(self, text: str) -> set:
+        tokens = super().tokenize(text)
+        for run in _CJK_RUN.findall(str(text)):
+            for index in range(len(run) - 1):
+                bigram = run[index:index + 2]
+                if any(char in _CN_FUNCTION_CHARS for char in bigram):
+                    continue
+                tokens.add(bigram)
+        return tokens
+
+    def contradicts(self, query_tokens: set, concept_tokens: set) -> bool:
+        if super().contradicts(query_tokens, concept_tokens):
+            return True
+        return any(
+            query in query_tokens and concept in concept_tokens
+            for query, concept in _CN_CONTRADICTORY_PAIRS
+        )
+
+
+_REGISTRY: Dict[str, type] = {
+    DEFAULT_TOKENIZER: BaselineTokenizer,
+    "cn_bigram": CnBigramTokenizer,
+}
 
 
 def register_tokenizer(name: str):
