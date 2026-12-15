@@ -113,6 +113,12 @@ Three interconnected layers define the ontology's knowledge, representation rule
 4. **Evaluate** —compare Parent and Candidate with the same data, agent, decoding settings, and interaction budget.
 5. **Publish or reject** —publish the passing Candidate as `ontology_vN+1`; otherwise retain the Parent and use the result in the next round.
 
+### 🗃️ Cold Start from a Table Catalog
+
+When the host project already maintains a normalized physical catalog, Build does not need to start from live database exploration. `derive_ontology_from_catalog` reads the snapshot (default `metadata/table_meta.json`, `schema_version` 4) and deterministically emits a provisional five-family skeleton: one entity Term, one dataset-grain Mapping and one Evidence record per table, plus key Terms, `association` Relations and structural Constraints for shared primary keys. It writes that skeleton as an **inactive** version and never sets `active.json` — the builder then keeps what the workload confirms and publishes the confirmed set. Definitions quote table/column comments verbatim; business meaning still requires workload or trajectory evidence.
+
+The Evolve skill reads the same catalog as a diagnosis input: `missing_table`/`missing_column` from the ontology-vs-catalog check and `metadata/drift.json` record physical drift, while `evolution_status` reports a read-only catalog fingerprint. Drift informs diagnosis; it never starts a run, and the trajectory/day trigger thresholds are unchanged.
+
 ## 🚀 Quick Start
 
 Install the plugin from the GitHub marketplace—no repository clone, virtual environment, or separate `pip install` is required.

@@ -112,6 +112,12 @@ Ontology Layer 由三个相互关联的层组成，分别定义语义知识、�
 4. **Evaluate** — 在相同数据、Agent、解码配置和交互预算下比较 Parent 与 Candidate。
 5. **Publish or reject** — 通过门控的 Candidate 发布为 `ontology_vN+1`；否则保留 Parent，并把结果用于下一轮。
 
+### 🗃️ 从物理表目录冷启动
+
+宿主项目若已维护归一化的物理目录（本项目即 `.evoontology/metadata/table_meta.json`，`schema_version` 4），Build 不必从连库探索起步。`derive_ontology_from_catalog` 读取快照并确定性地产出**临时性**五记录族骨架：每张表一个实体 Term、一条表粒度 Mapping、一条 Evidence；共享主键另产键 Term、`association` Relation 与结构性 Constraint。它把骨架写成**非激活**版本，绝不改 `active.json`；builder 保留被 workload 确认的部分后再发布。定义逐字引用表/列注释，业务语义仍须由 workload 或轨迹证据确认。
+
+Evolve skill 同样把目录当诊断输入：本体-目录对账报出的 `missing_table`/`missing_column`、`metadata/drift.json` 的漂移记录，以及 `evolution_status` 只读返回的目录指纹。漂移只用于诊断，不会自行触发 run，轨迹数/天数的 trigger 阈值不变。
+
 ## 🚀 快速开始
 
 直接从 GitHub Marketplace 安装插件，无需 clone 仓库、创建虚拟环境或单独执行 `pip install`。

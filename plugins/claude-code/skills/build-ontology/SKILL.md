@@ -88,7 +88,27 @@ material source or business-definition ambiguity remains. Persist context using
 configure_ontology_project. Do not require users to choose internal mode names.
 Later evolution runs must reuse this context rather than infer it again.
 
-**Stage Output:** A resolved and persisted project context and data boundary.
+### 4. Inventory the physical catalog
+
+When the host project maintains a normalized table catalog (for this project,
+`.evoontology/metadata/table_meta.json`, `schema_version` 4), call
+`derive_ontology_from_catalog` with the workspace path to derive a provisional
+skeleton before probing the workload:
+
+- it writes an inactive version (`versions/<name>/`, default
+  `ontology_catalog_v0`) and never touches `active.json`;
+- every dataset yields one entity Term, one dataset-grain Mapping and one
+  Evidence record; shared primary-key columns add key Terms, `association`
+  Relations and structural Constraints;
+- all of it is structural — the response carries `provisional_basis`, and the
+  definitions quote table/column comments verbatim.
+
+Treat that skeleton as a **candidate pool**, not as the build result. Skip this
+step when no catalog exists; do not hand-maintain a parallel snapshot, and do
+not let the plugin read a database to build one.
+
+**Stage Output:** A resolved and persisted project context and data boundary,
+plus an optional provisional catalog skeleton to probe against.
 
 ## Step 1 — Workload-Guided Probing
 
@@ -109,9 +129,13 @@ The coverage map is a construction artifact, not part of the semantic
 layer. Its purpose is to ensure important analytical requirements are not
 lost during ontology layer construction.
 
-Start semantic construction from analytical requirements. In a cold start,
-metadata inspection may first help propose grounded analytical questions; it must
-not turn physical table structure into unsupported business semantics.
+Start semantic construction from analytical requirements. Physical structure
+may supply a provisional skeleton: a table, a declared primary key, or a column
+comment can justify a Term/Mapping/Constraint marked provisional, and the
+catalog skeleton from Step 0 is a ready-made candidate pool to probe against.
+Business meaning, metric definitions and grain choices still require workload
+or trajectory evidence; a column's existence never promotes it into a confirmed
+semantic role by itself.
 
 ### Design semantic requirements
 
@@ -190,6 +214,15 @@ Every active semantic object must be traceable to:
 
 - a workload requirement;
 - data-environment evidence.
+
+If Step 0 produced a catalog skeleton, treat it as raw candidates: keep the
+provisional Terms/Mappings/Constraints that the workload confirms, refine their
+definitions, scope and grain from evidence, and drop the ones no question
+reaches. A dataset the workload never touches need not be promoted — but record
+why it was left out when that exclusion could mislead later readers. Write the
+confirmed set with `save_version` under the version name you intend to publish;
+the provisional `ontology_catalog_v0` version stays on disk as the derivation
+record, and only the confirmed version is published.
 
 The ontology layer should preserve the workload coverage map while storing
 only validated semantic knowledge.

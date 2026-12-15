@@ -13,6 +13,14 @@ import webbrowser
 from typing import Any, Dict
 
 from ..evolution.session import EvolutionSession
+from ..ontology.catalog import (
+    CATALOG_RELPATH,
+    PROVISIONAL_BASIS,
+    catalog_fingerprint,
+    derive_skeleton,
+    load_catalog,
+    skeleton_summary,
+)
 from ..ontology.store import SemanticStore
 from ..trigger.trigger import EvolutionTrigger
 from ..validate import validate
@@ -76,9 +84,18 @@ def visualize_ontology(arguments: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def evolution_status(arguments: Dict[str, Any]) -> Dict[str, Any]:
-    trigger = EvolutionTrigger(str(_workspace(arguments)))
+    workspace = _workspace(arguments)
+    trigger = EvolutionTrigger(str(workspace))
     state = trigger.initialize()
-    return {"status": "ok", "state": state, "check": trigger.check()}
+    # Read-only drift signal: the trigger thresholds stay trajectory/day based;
+    # the catalog fingerprint only tells a diagnosing agent whether the physical
+    # catalog moved since the active version was built.
+    return {
+        "status": "ok",
+        "state": state,
+        "check": trigger.check(),
+        "catalog": catalog_fingerprint(workspace),
+    }
 
 
 def list_versions(arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -104,6 +121,41 @@ def save_version(arguments: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("records must be an object with the five record families")
     path = SemanticStore.save_version(str(_workspace(arguments)), version, records)
     return {"status": "ok", "version": version, "path": path}
+
+
+def derive_ontology_from_catalog(arguments: Dict[str, Any]) -> Dict[str, Any]:
+    """Derive a provisional skeleton from the catalog; never activates it."""
+    workspace = _workspace(arguments)
+    catalog = str(arguments.get("catalog") or "").strip() or None
+    version = str(arguments.get("version") or "").strip() or "ontology_catalog_v0"
+    dry_run = bool(arguments.get("dry_run", False))
+    payload = load_catalog(workspace, catalog)
+    skeleton = derive_skeleton(payload)
+    summary = skeleton_summary(skeleton)
+    result = {
+        "status": "ok",
+        "dry_run": dry_run,
+        "version": version,
+        "catalog": str(catalog or (workspace / CATALOG_RELPATH)),
+        "datasets": len(payload.get("datasets") or []),
+        "generated_at": payload.get("generated_at", ""),
+        "counts": summary,
+        "provisional_basis": PROVISIONAL_BASIS,
+    }
+    if dry_run:
+        return result
+    if (workspace / "versions" / version).exists():
+        raise ValueError(
+            f"version directory already exists: {version}; "
+            "derive into a new version name instead of overwriting one"
+        )
+    result["path"] = SemanticStore.save_version(str(workspace), version, skeleton)
+    result["active_version"] = None
+    result["note"] = (
+        "written as an inactive version; confirm semantics, then publish with "
+        "publish_ontology_build"
+    )
+    return result
 
 
 def set_active_version(arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -244,6 +296,7 @@ _HANDLERS = {
     "evolution_status": evolution_status,
     "list_versions": list_versions,
     "save_version": save_version,
+    "derive_ontology_from_catalog": derive_ontology_from_catalog,
     "set_active_version": set_active_version,
     "start_evolution_run": start_evolution_run,
     "resume_evolution_run": resume_evolution_run,

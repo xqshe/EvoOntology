@@ -123,6 +123,27 @@ request and project context and persist authorized source references for this ru
    * System-level structural constraints;
    * Potential gaps requiring further validation.
 
+7. Read physical-catalog drift as a diagnosis input. These signals are already
+   produced today and must be consumed here rather than rediscovered:
+   * `ontology_workflow_status` / `evolution_status` now include a read-only
+     `catalog` fingerprint (dataset count and `generated_at`); a changed count
+     means the physical catalog moved since the Parent was built;
+   * `scripts/check_ontology_against_meta.py` reports `missing_table` and
+     `missing_column` — physical elements the workload touches but no Mapping
+     reaches;
+   * `<workspace>/metadata/drift.json` records `tables_added`,
+     `comment_changes` and `column_drifts` — what changed between snapshots.
+
+   A missing table that questions actually query is a Content gap worth fixing;
+   a table no question reaches is not. Catalog drift is a **diagnosis input
+   only** — it never starts a run on its own, and the trajectory/day trigger
+   thresholds are unchanged.
+
+   To patch a confirmed catalog gap, derive a fresh provisional skeleton with
+   `derive_ontology_from_catalog` (new version name, e.g. `ontology_catalog_v1`)
+   and lift the needed Terms/Mappings into the Candidate; confirm their semantic
+   roles against the workload before accepting.
+
 The problem map should preserve observed symptoms, evidence, causal
 hypotheses, and unresolved uncertainty.
 

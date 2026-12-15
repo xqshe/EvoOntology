@@ -477,6 +477,8 @@ def _workflow_tool(name, description, properties, required=()):
 OPERATIONS.extend([
     _workflow_tool("publish_ontology_build", "Validate and activate the initial saved ontology, initialize evolution state and automatically open the outcome explorer. Existing active versions are never overwritten.",
                    {"version": _STRING, "open_browser": {"type": "boolean"}, "presentation": {"type": "string", "enum": ["codex", "external"]}}),
+    _workflow_tool("derive_ontology_from_catalog", "Derive a provisional five-family skeleton from the normalized table catalog (metadata/table_meta.json) without exploring the database. Writes the records as one inactive version; it never sets active.json. Confirm semantic roles against the workload before publishing.",
+                   {"catalog": _STRING, "version": _STRING, "dry_run": {"type": "boolean"}}),
     _workflow_tool("configure_ontology_project", "Persist project context or reuse existing settings. Replace only when reconfiguration was requested.",
                    {"project": _PROJECT, "replace": {"type": "boolean"}}, ["project"]),
     _workflow_tool("prepare_ontology_workload", "Collect project questions by user, same-data history, then evidence-grounded generated questions. Deduplicate and report coverage gaps. Never reads global chat history or reserved benchmark data.",
